@@ -4,12 +4,13 @@
 
 **3D printed case (STL + assembly):** [MakerWorld](https://makerworld.com/en/models/2872376-esp32-plane-radar-live-ads-b-on-a-round-display#profileId-3207083) · **Firmware:** [Releases](https://github.com/MatixYo/ESP32-Plane-Radar/releases)
 
-Firmware for an **ESP32-C3 Super Mini** and a **1.28″ round GC9A01** display (240×240). Shows a circular **ADS-B radar** around your configured location, with **WiFiManager** for first-time setup.
+Firmware for an **ESP32-C3 Super Mini** or **ESP32-S3 Super Mini** and a **1.28″ round GC9A01** display (240×240). Shows a circular **ADS-B radar** around your configured location on an OpenStreetMap background, with a 3D view of individual aircraft and **WiFiManager** for first-time setup.
 
 ## What it does
 
 1. **Wi‑Fi setup** (if needed) — captive portal on AP **`PlaneRadar-Setup`**
-2. **Radar** — live aircraft from [adsb.fi](https://opendata.adsb.fi/) on a sonar-style grid
+2. **Radar** — live aircraft from [adsb.fi](https://opendata.adsb.fi/) on a sonar-style grid, over an OpenStreetMap background with major-airport runways
+3. **3D view** — double-tap BOOT to see the nearest aircraft as a turning low-poly model with its flight data
 
 After Wi‑Fi is saved, the device reconnects automatically; the radar runs in the main loop with periodic ADS-B updates (~5 s).
 
@@ -117,6 +118,9 @@ The view draws into a 240×120 16-bit buffer in two bands (same memory as the ra
 - Fetch radius: `ui::radar::fetchRadiusKm()` — scales with the active preset to roughly the screen edge (so rim dots have data)
 - Poll interval: `kAdsbFetchIntervalMs` (5 s) in `config.h`
 - Ground aircraft hidden by default (`kAdsbShowGroundAircraft`)
+- Up to 64 aircraft per fetch (`kMaxAircraft` in `adsb_client.h`)
+
+**Coverage.** adsb.fi (like adsb.lol, airplanes.live and OpenSky) is built from volunteer receivers. Where few receivers are nearby, low-flying traffic — departures and arrivals at nearby airports — is often missing, and the radar can show far fewer aircraft than Flightradar24, which runs its own receiver network and adds MLAT, satellite and estimated positions. Adding a 1090 MHz receiver of your own (RTL-SDR + antenna running `readsb`) and feeding it to adsb.fi improves coverage in your area for everyone.
 
 ## Configuration
 

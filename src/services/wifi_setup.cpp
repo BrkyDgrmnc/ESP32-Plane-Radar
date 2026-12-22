@@ -209,7 +209,18 @@ void resetWifiCredentials() {
   Serial.println("WiFi credentials, location, and units cleared");
 }
 
+/**
+ * The C3 Super Mini's small antenna is unstable at full power, so it runs at
+ * 8.5 dBm (upstream fix). The S3 Super Mini connects fine at the default.
+ */
+void limitTxPowerOnC3() {
+#if !defined(CONFIG_IDF_TARGET_ESP32S3)
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+#endif
+}
+
 void onConfigPortalApStarted(WiFiManager*) {
+  limitTxPowerOnC3();
   statusScreenPortal();
 #ifdef WM_MDNS
   if (MDNS.begin(config::kPortalHostname)) {
@@ -272,6 +283,7 @@ void stopLanWebPortal() {
 }
 
 void prepareSta() {
+  limitTxPowerOnC3();
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(WIFI_PS_NONE);
   WiFi.setAutoReconnect(true);
