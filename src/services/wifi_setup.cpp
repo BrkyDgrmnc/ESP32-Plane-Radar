@@ -20,7 +20,8 @@
 #include "ui/status_screens.h"
 
 portMUX_TYPE s_boot_mux = portMUX_INITIALIZER_UNLOCKED;
-volatile bool s_boot_tap_pending = false;
+/** Short taps seen by the ISR since the main loop last collected them. */
+volatile uint8_t s_boot_tap_count = 0;
 volatile bool s_boot_is_down = false;
 volatile unsigned long s_boot_down_ms = 0;
 bool s_long_press_handled = false;
@@ -36,7 +37,9 @@ void IRAM_ATTR onBootButtonIsr() {
   } else if (s_boot_is_down) {
     const unsigned long held = now - s_boot_down_ms;
     if (held >= config::kBootTapMinMs && held < config::kBootResetHoldMs) {
-      s_boot_tap_pending = true;
+      if (s_boot_tap_count < 9) {
+        ++s_boot_tap_count;
+      }
     }
     s_boot_is_down = false;
   }
@@ -85,6 +88,10 @@ char s_runways_checkbox_attrs[32] = "type=\"checkbox\"";
 WiFiManagerParameter s_param_runways("show_runways", "Show airport runways", "T", 2,
                                      s_runways_checkbox_attrs, WFM_LABEL_AFTER);
 
+char s_map_checkbox_attrs[32] = "type=\"checkbox\"";
+WiFiManagerParameter s_param_map("show_map", "Show map background (&copy; OpenStreetMap contributors)",
+                                 "T", 2, s_map_checkbox_attrs, WFM_LABEL_AFTER);
+
 void refreshPortalParamValues() {
   char lat_buf[kCoordParamLen + 1];
   char lon_buf[kCoordParamLen + 1];
@@ -98,6 +105,9 @@ void refreshPortalParamValues() {
   snprintf(s_runways_checkbox_attrs, sizeof(s_runways_checkbox_attrs),
            "type=\"checkbox\"%s", ui::radar::showRunways() ? " checked" : "");
   s_param_runways.setValue("T", 2);
+  snprintf(s_map_checkbox_attrs, sizeof(s_map_checkbox_attrs), "type=\"checkbox\"%s",
+           ui::radar::showMap() ? " checked" : "");
+  s_param_map.setValue("T", 2);
 }
 
 void onPortalParamsSaved() {
@@ -107,6 +117,7 @@ void onPortalParamsSaved() {
   }
   ui::radar::saveMilesFromPortal(s_param_miles.getValue());
   ui::radar::saveRunwaysFromPortal(s_param_runways.getValue());
+  ui::radar::saveMapFromPortal(s_param_map.getValue());
 
   refreshPortalParamValues();
 }
@@ -117,6 +128,7 @@ void attachPortalParams(WiFiManager& wm) {
   wm.addParameter(&s_param_lon);
   wm.addParameter(&s_param_miles);
   wm.addParameter(&s_param_runways);
+  wm.addParameter(&s_param_map);
   wm.setSaveParamsCallback(onPortalParamsSaved);
 }
 
@@ -388,15 +400,15 @@ bool wifiBootButtonPressed() {
 
 void bootButtonInit() { initBootButton(); }
 
-bool bootButtonConsumeTap() {
+uint8_t bootButtonConsumeTaps() {
   portENTER_CRITICAL(&s_boot_mux);
-  const bool tap = s_boot_tap_pending;
-  if (tap) {
-    s_boot_tap_pending = false;
-  }
+  const uint8_t taps = s_boot_tap_count;
+  s_boot_tap_count = 0;
   portEXIT_CRITICAL(&s_boot_mux);
-  return tap;
+  return taps;
 }
+
+bool bootButtonConsumeTap() { return bootButtonConsumeTaps() > 0; }
 
 void bootButtonPollLongPress() {
   if (wifiBootButtonPressed()) {

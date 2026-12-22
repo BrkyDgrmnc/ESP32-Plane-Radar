@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <climits>
 #include <cstdint>
 
 namespace services::adsb {
@@ -18,7 +19,24 @@ struct Aircraft {
   char callsign[9];
   char type[5];
   char alt[12];
+  /** ICAO 24-bit address (stable id across fetches), e.g. "a52736". */
+  char hex[7];
+  /** Registration, e.g. "N431DX". */
+  char reg[9];
+  /** Long type name from the feed, e.g. "AIRBUS A-330-900" (truncated). */
+  char desc[25];
+  /** ADS-B emitter category, e.g. "A3" (empty if unknown). */
+  char category[3];
+  /** Barometric altitude in feet; kAltitudeUnknown if not reported. */
+  int32_t alt_ft;
+  bool on_ground;
+  /** Vertical rate in ft/min (0 if not reported). */
+  float vrate_fpm;
+  /** Bank angle in degrees (right wing down positive); 0 if not reported. */
+  float roll_deg;
 };
+
+constexpr int32_t kAltitudeUnknown = INT32_MIN;
 
 constexpr size_t kMaxAircraft = 64;
 

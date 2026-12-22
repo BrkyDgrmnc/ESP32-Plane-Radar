@@ -69,6 +69,10 @@ constexpr unsigned long kAdsbFetchIntervalMs = 5000;
  *  is smooth. ~4 Hz = 250 ms (panel scanout caps at ~24 Hz; the full-frame
  *  recompose+present is the practical limit ~10-15 Hz). */
 constexpr unsigned long kRadarRedrawIntervalMs = 250;
+/** 3D aircraft view frame interval (~30 fps; the model turns continuously). */
+constexpr unsigned long kAircraftViewFrameMs = 33;
+/** A second BOOT tap within this window makes a double tap (delays single taps). */
+constexpr unsigned long kBootDoubleTapWindowMs = 320;
 /** Legacy scale unused — fetch uses radar::fetchRadiusKm() to screen edge. */
 constexpr float kAdsbFetchRadiusScale = 1.0f;
 /** false = hide aircraft with alt_baro "ground"; true = show them too. */

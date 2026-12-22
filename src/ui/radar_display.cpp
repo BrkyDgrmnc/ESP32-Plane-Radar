@@ -11,6 +11,7 @@
 #include "hardware/display.h"
 #include "hardware/display_font.h"
 #include "services/adsb_client.h"
+#include "services/map_tiles.h"
 #include "services/radar_location.h"
 #include "ui/radar_range.h"
 #include "ui/radar_theme.h"
@@ -29,6 +30,7 @@ uint16_t kColorTagType = 0x5DFF;
 uint16_t kColorTagAltitude = 0xFFE0;
 uint16_t kColorRunway = 0x4D5F;
 uint16_t kColorRunwayLabel = 0x7DFF;
+uint16_t kColorBearingLabel = 0x5C8C;
 
 }  // namespace radar
 
@@ -192,10 +194,20 @@ void initPalette() {
       tft.color565(radar::kTagTypeR, radar::kTagTypeG, radar::kTagTypeB);
   radar::kColorTagAltitude =
       tft.color565(radar::kTagAltR, radar::kTagAltG, radar::kTagAltB);
-  radar::kColorRunway =
-      tft.color565(radar::kRunwayR, radar::kRunwayG, radar::kRunwayB);
-  radar::kColorRunwayLabel = tft.color565(radar::kRunwayLabelR, radar::kRunwayLabelG,
-                                          radar::kRunwayLabelB);
+  // Runways use the same R/B convention as aircraft so they show the intended cyan.
+  if (config::kDisplayRgbOrder) {
+    radar::kColorRunway =
+        tft.color565(radar::kRunwayB, radar::kRunwayG, radar::kRunwayR);
+    radar::kColorRunwayLabel = tft.color565(radar::kRunwayLabelB, radar::kRunwayLabelG,
+                                            radar::kRunwayLabelR);
+  } else {
+    radar::kColorRunway =
+        tft.color565(radar::kRunwayR, radar::kRunwayG, radar::kRunwayB);
+    radar::kColorRunwayLabel = tft.color565(radar::kRunwayLabelR, radar::kRunwayLabelG,
+                                            radar::kRunwayLabelB);
+  }
+  radar::kColorBearingLabel =
+      tft.color565(radar::kBearingLabelR, radar::kBearingLabelG, radar::kBearingLabelB);
 }
 
 constexpr float kKmPerDeg = 111.0f;
@@ -354,26 +366,44 @@ void noseTip(int cx, int cy, float heading_deg, int* tip_x, int* tip_y) {
   *tip_y = cy - static_cast<int>(lroundf(cosf(rad) * radar::kAircraftNoseLenPx));
 }
 
-void drawHeadingTriangle(int cx, int cy, float heading_deg, uint16_t color) {
+/**
+ * Top-view airliner silhouette (fuselage, swept wings, tailplane), pointing
+ * along the heading. Body coordinates in px: x forward, y right wing.
+ */
+void drawPlaneSymbol(int cx, int cy, float heading_deg, uint16_t color) {
   constexpr float kDegToRad = 0.01745329252f;
   const float rad = heading_deg * kDegToRad;
   const float sin_h = sinf(rad);
   const float cos_h = cosf(rad);
+  const float nose = static_cast<float>(radar::kAircraftNoseLenPx);
 
-  int tip_x = 0;
-  int tip_y = 0;
-  noseTip(cx, cy, heading_deg, &tip_x, &tip_y);
+  auto px = [&](float x, float y, int* sx, int* sy) {
+    *sx = cx + static_cast<int>(lroundf(x * sin_h + y * cos_h));
+    *sy = cy - static_cast<int>(lroundf(x * cos_h - y * sin_h));
+  };
+  auto tri = [&](float ax, float ay, float bx, float by, float qx, float qy) {
+    int x0, y0, x1, y1, x2, y2;
+    px(ax, ay, &x0, &y0);
+    px(bx, by, &x1, &y1);
+    px(qx, qy, &x2, &y2);
+    s_draw->fillTriangle(x0, y0, x1, y1, x2, y2, color);
+  };
+  auto quad = [&](float ax, float ay, float bx, float by, float qx, float qy, float dx,
+                  float dy) {
+    tri(ax, ay, bx, by, qx, qy);
+    tri(ax, ay, qx, qy, dx, dy);
+  };
 
-  const int base_x =
-      cx - static_cast<int>(lroundf(sin_h * static_cast<float>(radar::kAircraftTailLenPx)));
-  const int base_y =
-      cy + static_cast<int>(lroundf(cos_h * static_cast<float>(radar::kAircraftTailLenPx)));
-
-  const int wing_x = static_cast<int>(lroundf(cos_h * radar::kAircraftTailHalfPx));
-  const int wing_y = static_cast<int>(lroundf(sin_h * radar::kAircraftTailHalfPx));
-
-  s_draw->fillTriangle(tip_x, tip_y, base_x + wing_x, base_y + wing_y,
-                       base_x - wing_x, base_y - wing_y, color);
+  // Fuselage: pointed nose, slim body to the tail.
+  quad(nose * 0.62f, 1.4f, -7.0f, 1.0f, -7.0f, -1.0f, nose * 0.62f, -1.4f);
+  tri(nose, 0.0f, nose * 0.62f, 1.4f, nose * 0.62f, -1.4f);
+  for (int side = -1; side <= 1; side += 2) {
+    const float s = static_cast<float>(side);
+    // Swept wing.
+    quad(2.6f, s * 1.2f, -1.6f, s * 7.6f, -3.4f, s * 7.6f, -1.6f, s * 1.2f);
+    // Tailplane.
+    quad(-4.8f, s * 0.9f, -7.0f, s * 3.8f, -8.2f, s * 3.8f, -7.0f, s * 0.9f);
+  }
 }
 
 void drawSpeedVector(int cx, int cy, float heading_deg, float track_deg,
@@ -571,7 +601,7 @@ void drawAircraft() {
     const int y = items[d].y;
     drawSpeedVector(x, y, planes[i].nose_deg, planes[i].track_deg,
                     planes[i].gs_knots, radar::kColorTrackVector);
-    drawHeadingTriangle(x, y, planes[i].nose_deg, radar::kColorAircraft);
+    drawPlaneSymbol(x, y, planes[i].nose_deg, radar::kColorAircraft);
   }
   for (size_t d = 0; d < draw_count; ++d) {
     const size_t i = items[d].index;
@@ -661,6 +691,33 @@ void drawCardinalLabels() {
   drawCardinalLabel("E", edge, cy, textdatum_t::middle_right);
 }
 
+/**
+ * Small bearing numbers (degrees from north) every 30° in the band between the
+ * outer ring and the screen edge; N/E/S/W keep their own labels.
+ */
+void drawBearingLabels() {
+  constexpr float kDegToRad = 0.01745329252f;
+  const float r = static_cast<float>(radar::kGridOuterRadius + radar::kBearingLabelGapPx);
+  if (displayFontIsSmooth()) {
+    displayFontSetSmoothSize(*s_draw, radar::kBearingLabelVlwSize);
+  } else {
+    s_draw->setFont(&lgfx::fonts::Font0);
+    s_draw->setTextSize(1);
+  }
+  s_draw->setTextDatum(textdatum_t::middle_center);
+  s_draw->setTextColor(radar::kColorBearingLabel);
+  char text[4];
+  for (int deg = 30; deg < 360; deg += 30) {
+    if (deg % 90 == 0) {
+      continue;
+    }
+    const float a = static_cast<float>(deg) * kDegToRad;
+    snprintf(text, sizeof(text), "%d", deg);
+    s_draw->drawString(text, radar::kCenterX + static_cast<int>(lroundf(sinf(a) * r)),
+                       radar::kCenterY - static_cast<int>(lroundf(cosf(a) * r)));
+  }
+}
+
 int scaleLabelAnchorX(int cx, int outer_radius) {
   return cx + outer_radius - radar::kScaleGapFromOuterRing;
 }
@@ -672,6 +729,73 @@ void drawScaleLabel(int cx, int cy, int outer_radius) {
                                scaleLabelAnchorX(cx, outer_radius), cy);
 }
 
+// ---- Background map ------------------------------------------------------------
+
+/** RAM copy of the current range's map, when the heap can spare 57 KB. */
+uint8_t* s_map_cache = nullptr;
+int s_map_cache_preset = -1;
+uint32_t s_map_cache_version = 0;
+/** Free heap that must remain after caching the map (HTTPS fetch needs room). */
+constexpr size_t kMapCacheHeadroom = 70000;
+
+void releaseMapCache() {
+  free(s_map_cache);
+  s_map_cache = nullptr;
+  s_map_cache_preset = -1;
+}
+
+/**
+ * Fill the 8-bit frame with the stored map (same RGB332 format, so a copy).
+ * Returns false — caller clears to the plain background — when there's no
+ * map for this range yet, the map is turned off, or we're drawing direct.
+ */
+bool drawMapBackground(lgfx::LovyanGFX& gfx) {
+  if (!s_frame_ready || &gfx != static_cast<lgfx::LovyanGFX*>(&s_frame) ||
+      s_frame.getColorDepth() != 8 || !radar::showMap()) {
+    return false;
+  }
+  const uint8_t preset = radar::rangeIndex();
+  if (!services::map::ready(preset)) {
+    return false;
+  }
+  uint8_t* fb = static_cast<uint8_t*>(s_frame.getBuffer());
+  if (fb == nullptr) {
+    return false;
+  }
+  if (s_map_cache == nullptr &&
+      ESP.getMaxAllocHeap() > services::map::kMapBytes + kMapCacheHeadroom) {
+    s_map_cache = static_cast<uint8_t*>(malloc(services::map::kMapBytes));
+    s_map_cache_preset = -1;
+  }
+  if (s_map_cache == nullptr) {
+    return services::map::load(preset, fb);  // no RAM to spare: read from flash
+  }
+  const uint32_t version = services::map::version();
+  if (s_map_cache_preset != preset || s_map_cache_version != version) {
+    if (!services::map::load(preset, s_map_cache)) {
+      s_map_cache_preset = -1;
+      return false;
+    }
+    s_map_cache_preset = preset;
+    s_map_cache_version = version;
+  }
+  memcpy(fb, s_map_cache, services::map::kMapBytes);
+  return true;
+}
+
+/** "(c) OSM" credit near the lower-left rim (the font has no © glyph). */
+void drawMapAttribution() {
+  const uint16_t color = s_draw->color565(130, 140, 160);
+  constexpr int kX = 30;
+  constexpr int kY = 182;
+  s_draw->drawCircle(kX, kY, 4, color);
+  s_draw->drawArc(kX, kY, 2, 2, 50, 310, color);
+  applyScaleStyle();
+  s_draw->setTextDatum(textdatum_t::middle_left);
+  s_draw->setTextColor(color);
+  s_draw->drawString("OSM", kX + 7, kY);
+}
+
 template <typename Gfx>
 void drawStaticGrid(Gfx& gfx) {
   initLabelMetrics();
@@ -681,14 +805,21 @@ void drawStaticGrid(Gfx& gfx) {
   const int cy = radar::kCenterY;
   const int grid_r = radar::kGridOuterRadius;
 
-  gfx.fillScreen(radar::kColorBackground);
+  const bool map_drawn = drawMapBackground(gfx);
+  if (!map_drawn) {
+    gfx.fillScreen(radar::kColorBackground);
+  }
   drawRings(cx, cy, grid_r);
   drawCrosshairs(cx, cy, grid_r, radar::kColorGrid);
   initPalette();
   runway::drawLargeAirportRunways(gfx);
   drawCenterDot(cx, cy);
   drawCardinalLabels();
+  drawBearingLabels();
   drawScaleLabel(cx, cy, grid_r);
+  if (map_drawn) {
+    drawMapAttribution();
+  }
   gfx.setTextDatum(textdatum_t::top_left);
 }
 
@@ -735,6 +866,30 @@ void radarDisplayDraw() {
   drawAircraft();
   tft.setTextDatum(textdatum_t::top_left);
 }
+
+void radarDisplayReleaseFrame() {
+  if (s_frame_ready) {
+    s_frame.deleteSprite();
+    s_frame_ready = false;
+  }
+  releaseMapCache();
+}
+
+#ifdef PLANE_RADAR_DEBUG_SERIAL
+void radarDisplayDebugDump() {
+  if (!s_frame_ready) {
+    Serial.println("FRAME none");
+    return;
+  }
+  Serial.printf("FRAME %d %d %d\n", radar::kSize, radar::kSize, s_frame.getColorDepth());
+  Serial.write(static_cast<const uint8_t*>(s_frame.getBuffer()),
+               static_cast<size_t>(radar::kSize) * radar::kSize *
+                   (s_frame.getColorDepth() / 8));
+  Serial.flush();
+  Serial.println();
+  Serial.println("FRAME end");
+}
+#endif
 
 void radarDisplayRefreshAircraft() {
   initPalette();

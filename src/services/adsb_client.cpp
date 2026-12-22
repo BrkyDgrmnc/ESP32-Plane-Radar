@@ -241,6 +241,32 @@ void fillTagFields(Aircraft* ac, const JsonObject& plane) {
   formatAltitudeTag(plane, ac->alt, sizeof(ac->alt));
 }
 
+void fillDetailFields(Aircraft* ac, const JsonObject& plane) {
+  copyJsonStringTrimmed(plane, "hex", ac->hex, sizeof(ac->hex));
+  copyJsonStringTrimmed(plane, "r", ac->reg, sizeof(ac->reg));
+  copyJsonStringTrimmed(plane, "desc", ac->desc, sizeof(ac->desc));
+  copyJsonStringTrimmed(plane, "category", ac->category, sizeof(ac->category));
+
+  ac->on_ground = isOnGround(plane);
+  float alt = 0.0f;
+  if (ac->on_ground) {
+    ac->alt_ft = 0;
+  } else if (readJsonFloat(plane, "alt_baro", &alt) ||
+             readJsonFloat(plane, "alt_geom", &alt)) {
+    ac->alt_ft = static_cast<int32_t>(lroundf(alt));
+  } else {
+    ac->alt_ft = kAltitudeUnknown;
+  }
+
+  float v = 0.0f;
+  ac->vrate_fpm = (readJsonFloat(plane, "baro_rate", &v) ||
+                   readJsonFloat(plane, "geom_rate", &v))
+                      ? v
+                      : 0.0f;
+  v = 0.0f;
+  ac->roll_deg = readJsonFloat(plane, "roll", &v) ? v : 0.0f;
+}
+
 }  // namespace
 
 void init() {
@@ -292,7 +318,7 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
   for (const char* key :
        {"lat", "lon", "true_heading", "mag_heading", "track", "dir", "gs",
         "tas", "ias", "alt_baro", "alt_geom", "seen_pos", "flight", "hex", "t",
-        "category"}) {
+        "category", "r", "desc", "baro_rate", "geom_rate", "roll"}) {
     f[key] = true;
   }
 
@@ -355,8 +381,9 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
   }
 
   // Parse into a local buffer, then publish atomically so a reader on another
-  // thread never sees a half-updated list.
-  Aircraft parsed[kMaxAircraft];
+  // thread never sees a half-updated list. Static (not on the fetch task's
+  // stack): only the single fetch task ever runs this function.
+  static Aircraft parsed[kMaxAircraft];
   size_t n = 0;
   JsonArray ac = doc["ac"].as<JsonArray>();
   if (!ac.isNull()) {
@@ -386,6 +413,7 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
       parsed[n].pos_age_ms = static_cast<uint32_t>(seen_pos * 1000.0f);
 
       fillTagFields(&parsed[n], plane);
+      fillDetailFields(&parsed[n], plane);
       ++n;
     }
   }

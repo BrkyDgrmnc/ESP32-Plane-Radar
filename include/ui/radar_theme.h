@@ -31,9 +31,9 @@ constexpr float kGridStrokeHalfWidth = 1.0f;
 
 constexpr int kCenterDotRadius = 2;
 
-/** Filled aircraft symbol (nose triangle). */
-constexpr int kAircraftNoseLenPx = 8;
-constexpr int kAircraftTailLenPx = 3;
+/** Aircraft silhouette: nose tip ahead of the position, half wingspan ~8 px. */
+constexpr int kAircraftNoseLenPx = 9;
+/** Silhouette extent used for tag spacing / ring inset (beyond the nose length). */
 constexpr int kAircraftTailHalfPx = 4;
 /** Track vector: ground distance covered in this many seconds at current gs. */
 constexpr float kAircraftTrackHorizonSec = 60.0f;
@@ -48,6 +48,10 @@ constexpr float kAircraftTrackLineHalfWidth = 1.0f;
 
 constexpr float kRunwayLineWidthPx = 2.0f;
 constexpr float kRunwayLineHalfWidth = kRunwayLineWidthPx * 0.5f;
+/** Dark edge drawn under each runway so it stands out on the map. */
+constexpr float kRunwayOutlineHalfWidth = kRunwayLineHalfWidth + 1.3f;
+/** Airport label: distance from the airport point (outward, or inward near the rim). */
+constexpr int kRunwayLabelOffsetPx = 13;
 constexpr int kRunwayLabelHeightPx = kCardinalLabelHeightPx;
 constexpr int kRunwayLabelGapPx = 3;
 /** Gap from triangle edge to tag block (px). */
@@ -59,6 +63,13 @@ constexpr int kAircraftInsideRingInsetPx =
 /** Beyond-ring traffic: bearing cues on screen rim (correct direction, fixed radius). */
 constexpr int kBeyondRingDotRadiusPx = 4;
 constexpr int kBeyondRingScreenMarginPx = 2;
+/** Bearing numbers (30°, 60°, ...) between the outer ring and the screen edge. */
+constexpr int kBearingLabelGapPx = 6;
+/** VLW scale for bearing numbers (~8 px tall). */
+constexpr float kBearingLabelVlwSize = 0.52f;
+constexpr uint8_t kBearingLabelR = 95;
+constexpr uint8_t kBearingLabelG = 165;
+constexpr uint8_t kBearingLabelB = 110;
 /** Target cap height (px) for aircraft tags (bold, slightly above scale label). */
 constexpr int kAircraftTagLabelHeightPx = 13;
 
@@ -81,13 +92,14 @@ constexpr uint8_t kTagTypeB = 0;
 constexpr uint8_t kTagAltR = 90;
 constexpr uint8_t kTagAltG = 200;
 constexpr uint8_t kTagAltB = 255;
-constexpr uint8_t kRunwayR = 56;
-constexpr uint8_t kRunwayG = 150;
-constexpr uint8_t kRunwayB = 170;
-/** Lighter teal for ICAO labels (vs runway lines). */
-constexpr uint8_t kRunwayLabelR = 110;
-constexpr uint8_t kRunwayLabelG = 210;
-constexpr uint8_t kRunwayLabelB = 230;
+/** Bright cyan runways (with a dark edge) so they read on top of the map. */
+constexpr uint8_t kRunwayR = 140;
+constexpr uint8_t kRunwayG = 230;
+constexpr uint8_t kRunwayB = 245;
+/** Near-white cyan for ICAO labels. */
+constexpr uint8_t kRunwayLabelR = 175;
+constexpr uint8_t kRunwayLabelG = 240;
+constexpr uint8_t kRunwayLabelB = 250;
 
 extern uint16_t kColorBackground;
 extern uint16_t kColorGrid;
@@ -99,5 +111,6 @@ extern uint16_t kColorTagType;
 extern uint16_t kColorTagAltitude;
 extern uint16_t kColorRunway;
 extern uint16_t kColorRunwayLabel;
+extern uint16_t kColorBearingLabel;
 
 }  // namespace ui::radar

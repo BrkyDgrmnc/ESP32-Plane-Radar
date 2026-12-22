@@ -13,12 +13,15 @@ Firmware for an **ESP32-C3 Super Mini** and a **1.28″ round GC9A01** display (
 
 After Wi‑Fi is saved, the device reconnects automatically; the radar runs in the main loop with periodic ADS-B updates (~5 s).
 
-## Controls (BOOT, GPIO 9, active LOW)
+## Controls (BOOT, GPIO 9 on C3 / GPIO 0 on S3, active LOW)
 
-| Action | Effect |
-|--------|--------|
-| **Short tap** | Cycle range preset (5 → 10 → 15 → 25 km); saved to flash |
-| **Hold 3 s** | Clear Wi‑Fi, location, and units; reboot into setup portal |
+| Action | On the radar | In the 3D view |
+|--------|--------------|----------------|
+| **Short tap** | Cycle range preset (5 → 10 → 15 → 25 km); saved to flash | Next aircraft (by distance) |
+| **Double tap** | Open the 3D view of the nearest aircraft | Back to the radar |
+| **Hold 3 s** | Clear Wi‑Fi, location, and units; reboot into setup portal | (same) |
+
+A short tap acts after ~0.3 s (`kBootDoubleTapWindowMs`), so it can be told apart from a double tap.
 
 During setup you can also hold BOOT at power-on to force a credential reset (same as the long press).
 
@@ -44,6 +47,7 @@ The same portal runs on the setup AP and on the device’s LAN IP while connecte
 | **Latitude / Longitude** | Radar center and ADS-B query position (defaults in `config.h` until set) |
 | **Display distances in miles** | Ring scale label in **mi** instead of **km** (e.g. `6mi` vs `10km`) |
 | **Show airport runways** | Major-airport runway overlay on the radar (off to hide) |
+| **Show map background** | OpenStreetMap background under the radar (off to hide) |
 
 After a reset, the device reboots and shows the setup screen immediately (no “Connecting” loop on stale credentials).
 
@@ -71,16 +75,41 @@ Preset and miles/km choice persist across reboot (`planeradar` NVS namespace).
 ### Runways
 
 - Major airports from OurAirports (`large_airport`); all open runway strips in range (helipads excluded)
-- Teal runway lines with one ICAO label per airport (e.g. `KJFK`); toggle in the Wi‑Fi setup portal
+- Bright cyan runway lines with a dark edge (so they read on the map), one ICAO label per airport (e.g. `KJFK`) placed just outside its runways; toggle in the Wi‑Fi setup portal
 - Update the embedded list: `python3 scripts/build_large_airports.py`
+
+### Map background
+
+- Built from **OpenStreetMap** raster tiles (`tile.openstreetmap.org`, © OpenStreetMap contributors; credited on screen as *© OSM*)
+- Reduced to the radar theme: land stays black, **water deep blue**, main roads as dim lines; labels and parks drop out
+- Each range preset gets one 240×240 map. The device downloads the 2–4 tiles it needs **once**, decodes them, and stores the result in flash (LittleFS on the `spiffs` partition, ~57 KB per range, RGB332 — the radar frame's own format, so drawing it is a copy)
+- Built in the background on the ADS-B task, current range first (a few seconds each); the radar shows the plain background until its map is ready
+- Changing the location in the portal rebuilds the maps; toggle with **Show map background**
+- Code: `src/services/map_tiles.cpp`
+
+Please respect the [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/): the firmware identifies itself, downloads only a handful of tiles per location and caches them. If you ship this to many users, use a tile provider you have an agreement with.
 
 ### Aircraft
 
-- **Inside the outer ring** — red heading triangle, magenta speed vector (clipped at the ring), callsign / type / altitude tags
+- **Inside the outer ring** — red airliner silhouette pointing along the heading, magenta speed vector (clipped at the ring), callsign / type / altitude tags
+- Small bearing numbers (30°, 60°, … from north) around the rim, between the N/E/S/W labels
 - **Outside the ring** (still within ADS-B fetch) — small **red dot on the screen rim** at the correct bearing (direction cue; not distance-accurate past the ring)
 - **Tags** — placed toward the **center**: west (left) → tag on the **right** of the symbol; east (right) → tag on the **left**
 
 As range decreases (or aircraft approach), targets move inward; beyond-ring dots become full symbols when they cross the outer ring.
+
+### 3D aircraft view
+
+Double-tap BOOT to open a close-up of the nearest aircraft:
+
+- A flat-shaded, low-poly **3D model** of its kind, slowly turning over a floor disc with a cast shadow
+- Posed with the aircraft's real **climb / descent** (exaggerated so it's visible) and **bank** when the feed reports it
+- Propellers and helicopter rotors spin; the vertical fin takes a colour per airline (from the callsign prefix)
+- Callsign and type name on top; altitude, ground speed, vertical rate, registration, distance and bearing below; `n/N` shows its rank by distance
+
+Models are generated from a few dimensions per family (`src/ui/aircraft_models.cpp`): narrowbody, widebody, four-engine, rear-engine regional jet, business jet, turboprop, light twin, light single (high / low wing) and helicopter. The ICAO type code (`t`) picks the family, falling back to the ADS-B emitter category. If the aircraft drops out of the feed, its last picture stays for 10 s before the view moves to the nearest one.
+
+The view draws into a 240×120 16-bit buffer in two bands (same memory as the radar frame), which it frees when you return to the radar.
 
 ### ADS-B
 
@@ -119,12 +148,15 @@ include/
     radar_theme.h
     radar_range.h
     radar_display.h
+    aircraft_models.h      — parametric low-poly aircraft meshes
+    aircraft_view.h        — 3D close-up of one aircraft
     runway_overlay.h
     status_screens.h
   services/
     wifi_setup.h
     radar_location.h
     adsb_client.h
+    map_tiles.h            — OSM background map, cached in flash
 data/
   ui_font.vlw              — embedded smooth UI font (Noto Sans Bold)
 scripts/
